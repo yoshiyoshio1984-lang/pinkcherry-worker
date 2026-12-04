@@ -1,11 +1,13 @@
 #!/bin/bash
 # Downloads the model files for the PinkCherry LTX-2.3 I2V workflow.
 # Idempotent: files that already exist are skipped.
-# Total ~44.5GB, baked into the image by the Dockerfile.
+# Total ~43.5GB, baked into the image by the Dockerfile.
+# (The 1.0GB spatial upscaler is no longer used: the face-preserving
+# single-stage workflow has no upscale/refine pass.)
 set -e
 
 M=/comfyui/models
-mkdir -p "$M/checkpoints" "$M/text_encoders" "$M/loras" "$M/latent_upscale_models"
+mkdir -p "$M/checkpoints" "$M/text_encoders" "$M/loras"
 
 dl() {
   # $1 = url, $2 = destination
@@ -29,9 +31,5 @@ dl "https://huggingface.co/DreamFast/gemma-3-12b-it-heretic-v2/resolve/main/comf
 # Applied at strength 0.6 per the PinkCherry recipe.
 dl "https://huggingface.co/Kijai/LTX2.3_comfy/resolve/main/loras/ltx-2.3-22b-distilled-1.1_lora-dynamic_fro09_avg_rank_111_bf16.safetensors" \
    "$M/loras/ltx-2.3-22b-distilled-1.1_lora-dynamic_fro09_avg_rank_111_bf16.safetensors"
-
-# LTX-2.3 spatial latent upscaler x2 (stage-2 of the two-stage recipe), ~1.0GB
-dl "https://huggingface.co/Lightricks/LTX-2.3/resolve/main/ltx-2.3-spatial-upscaler-x2-1.1.safetensors" \
-   "$M/latent_upscale_models/ltx-2.3-spatial-upscaler-x2-1.1.safetensors"
 
 echo "All models ready."
