@@ -19,13 +19,15 @@ Same JSON contract as the app's LTX worker:
      "num_frames": int, "seed": int, "model": "SexGod1979/PinkCherry-LTX2.3-v1.8",
      "has_audio": true, "mode": "ltx-i2v" | "ltx-t2v"}
 
-Recipe (author's v1.8 workflow, core ComfyUI nodes only, two stages):
+Recipe (author's v1.8 workflow, core ComfyUI nodes only):
   - PinkCherry v1.8 FP8 scaled checkpoint + Heretic Gemma 3 12B FP8 encoder
   - Official LTX-2.3 distilled LoRA (dynamic-rank bf16) at strength 0.6
-  - Stage 1 at half resolution: euler_ancestral_cfg_pp, cfg 1.0,
-    author sigma curve (19 steps)
-  - Latent upscale x2, stage 2: euler_cfg_pp, cfg 1.0,
-    sigmas "0.85, 0.7250, 0.4219, 0.0"
+  - FACE-PRESERVING VARIANT (2026-12-04): single stage at FULL resolution,
+    euler_ancestral_cfg_pp, cfg 1.0, author sigma curve (19 steps).
+    The author's half-res + latent-upscale + stage-2 refine pass was
+    dropped because the refine pass re-invents facial detail and drifts
+    the identity away from the start image. Slower than the two-stage
+    recipe, closer to the source face.
   - Audio generated together with the video.
 Recommended GPU: 48GB band.
 """
@@ -131,10 +133,11 @@ def save_input_image(b64, name):
 
 def build_workflow(prompt_text, negative_text, image_name,
                    width, height, num_frames, fps, seed):
-    # Stage 1 runs at half resolution (multiples of 32), then the latent
-    # is upscaled x2 for the stage-2 refinement pass.
-    half_w = max(32, (width // 2 // 32) * 32)
-    half_h = max(32, (height // 2 // 32) * 32)
+    # Face-preserving variant: stage 1 runs at FULL resolution and there
+    # is no upscale / refine pass, so facial detail is sampled once at
+    # the target size instead of being re-invented from a half-res pass.
+    half_w = width
+    half_h = height
 
     wf = {}
     wf["1"] = {"class_type": "CheckpointLoaderSimple",
@@ -155,7 +158,7 @@ def build_workflow(prompt_text, negative_text, image_name,
                "inputs": {"model": ["1", 0], "lora_name": LORA_NAME,
                           "strength_model": LORA_STRENGTH}}
 
-    # ---- stage 1 latent (half resolution) ----
+    # ---- stage 1 latent (full resolution) ----
     wf["8"] = {"class_type": "EmptyLTXVLatentVideo",
                "inputs": {"width": half_w, "height": half_h,
                           "length": num_frames, "batch_size": 1}}
@@ -195,35 +198,9 @@ def build_workflow(prompt_text, negative_text, image_name,
                            "sampler": ["17", 0], "sigmas": ["18", 0],
                            "latent_image": ["14", 0]}}
 
-    # ---- latent upscale x2 ----
-    wf["20"] = {"class_type": "LTXVSeparateAVLatent",
-                "inputs": {"av_latent": ["19", 0]}}
-    wf["21"] = {"class_type": "LatentUpscaleModelLoader",
-                "inputs": {"model_name": UPSCALER_NAME}}
-    wf["22"] = {"class_type": "LTXVLatentUpsampler",
-                "inputs": {"samples": ["20", 0],
-                           "upscale_model": ["21", 0], "vae": ["1", 2]}}
-    wf["23"] = {"class_type": "LTXVConcatAVLatent",
-                "inputs": {"video_latent": ["22", 0],
-                           "audio_latent": ["20", 1]}}
-
-    # ---- stage 2 sampling (refinement) ----
-    wf["24"] = {"class_type": "RandomNoise", "inputs": {"noise_seed": seed}}
-    wf["25"] = {"class_type": "CFGGuider",
-                "inputs": {"model": ["7", 0], "positive": ["6", 0],
-                           "negative": ["6", 1], "cfg": GUIDER_CFG}}
-    wf["26"] = {"class_type": "KSamplerSelect",
-                "inputs": {"sampler_name": "euler_cfg_pp"}}
-    wf["27"] = {"class_type": "ManualSigmas",
-                "inputs": {"sigmas": STAGE2_SIGMAS}}
-    wf["28"] = {"class_type": "SamplerCustomAdvanced",
-                "inputs": {"noise": ["24", 0], "guider": ["25", 0],
-                           "sampler": ["26", 0], "sigmas": ["27", 0],
-                           "latent_image": ["23", 0]}}
-
-    # ---- decode ----
+    # ---- decode (single stage: straight from the stage-1 latent) ----
     wf["29"] = {"class_type": "LTXVSeparateAVLatent",
-                "inputs": {"av_latent": ["28", 0]}}
+                "inputs": {"av_latent": ["19", 0]}}
     wf["30"] = {"class_type": "VAEDecode",
                 "inputs": {"samples": ["29", 0], "vae": ["1", 2]}}
     wf["31"] = {"class_type": "LTXVAudioVAEDecode",
