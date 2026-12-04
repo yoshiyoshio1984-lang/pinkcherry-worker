@@ -24,3 +24,5 @@ fine-tune of LTX-2.3) via ComfyUI, built to A/B against ltx-eros-worker
 - If the FP8 checkpoint turns out to lack VAEs, add the standalone
   LTX23 video/audio VAE files and load them via VAELoader /
   LTXVAudioVAELoader instead of the checkpoint outputs.
+
+- Build retry 2026-12-05: rebuild of the face-preserving single-stage worker (previous two builds hit the 30-min limit).
